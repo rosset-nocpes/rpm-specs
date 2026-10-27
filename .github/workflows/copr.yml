@@ -1,0 +1,106 @@
+name: COPR
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: copr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Detect changed packages
+    runs-on: ubuntu-latest
+
+    outputs:
+      packages: ${{ steps.detect.outputs.packages }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed packages
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          changed_files="$(
+            git diff --name-only \
+              "${{ github.event.before }}" \
+              "${{ github.sha }}"
+          )"
+
+          echo "Changed files:"
+          echo "$changed_files"
+
+          packages="$(
+            printf '%s\n' "$changed_files" |
+              awk -F/ '
+                NF >= 2 &&
+                $1 != ".github" &&
+                $1 != "" {
+                  print $1
+                }
+              ' |
+              sort -u |
+              while read -r package; do
+                if [[ -f "$package/$package.spec" ]]; then
+                  echo "$package"
+                fi
+              done
+          )"
+
+          echo "Changed packages:"
+          echo "$packages"
+
+          if [[ -z "$packages" ]]; then
+            echo 'packages=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          json="$(
+            printf '%s\n' "$packages" |
+              jq -R -s -c 'split("\n") | map(select(length > 0))'
+          )"
+
+          echo "packages=$json" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.package }}
+    needs: detect
+    if: needs.detect.outputs.packages != '[]'
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.detect.outputs.packages) }}
+
+    steps:
+      - name: Install COPR CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y copr-cli
+
+      - name: Configure COPR
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          mkdir -p ~/.config
+          printf '%s\n' "$COPR_CONFIG" > ~/.config/copr
+          chmod 600 ~/.config/copr
+
+      - name: Trigger COPR build
+        env:
+          PACKAGE: ${{ matrix.package }}
+          COPR_PROJECT: ${{ vars.COPR_PROJECT }}
+        run: |
+          copr-cli build-package \
+            "$COPR_PROJECT" \
+            --name "$PACKAGE"

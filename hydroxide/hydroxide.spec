@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:       hydroxide
-Version:    0.2.32
+Version:    0.2.33
 Release:    1%{?dist}
 Summary:    A third-party, open-source ProtonMail CardDAV, IMAP and SMTP bridge
 
