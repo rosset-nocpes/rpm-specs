@@ -5,9 +5,8 @@ on:
     branches:
       - main
 
-concurrency:
-  group: copr-${{ github.ref }}
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
   detect:
@@ -21,18 +20,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Detect changed packages
         id: detect
         shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
 
+          if [[ "$BEFORE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            BEFORE_SHA="$(git hash-object -w -t tree /dev/null)"
+          elif ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            # A force push can leave the previous tip outside the fetched history.
+            git fetch --no-tags origin "$BEFORE_SHA"
+          fi
+
           changed_files="$(
-            git diff --name-only \
-              "${{ github.event.before }}" \
-              "${{ github.sha }}"
+            git diff --name-only --no-renames \
+              "$BEFORE_SHA" \
+              "$GITHUB_SHA" --
           )"
 
           echo "Changed files:"
@@ -84,22 +92,21 @@ jobs:
 
     steps:
       - name: Install COPR CLI
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y copr-cli
+        run: pipx install copr-cli
 
       - name: Configure COPR
         env:
           COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
         run: |
+          : "${COPR_CONFIG:?Set the COPR_CONFIG secret}"
+          umask 077
           mkdir -p ~/.config
           printf '%s\n' "$COPR_CONFIG" > ~/.config/copr
-          chmod 600 ~/.config/copr
 
       - name: Trigger COPR build
         env:
           PACKAGE: ${{ matrix.package }}
-          COPR_PROJECT: ${{ vars.COPR_PROJECT }}
+          COPR_PROJECT: rossetnocpes/${{ matrix.package }}
         run: |
           copr-cli build-package \
             "$COPR_PROJECT" \
