@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:       zellij
-Version:    0.45.1
+Version:    0.46.0
 Release:    1%{?dist}
 Summary:    A terminal workspace with batteries included.
 
@@ -11,8 +11,8 @@ Source0:    %{url}/archive/refs/tags/v%{version}.tar.gz
 
 %if 0%{?el8}
 %else
-BuildRequires: cargo >= 1.39
-BuildRequires: rust >= 1.39
+BuildRequires: cargo >= 1.95
+BuildRequires: rust >= 1.95
 %endif
 BuildRequires: gcc
 BuildRequires: python3-devel
@@ -52,4 +52,5 @@ strip --strip-all %{buildroot}%{_bindir}/*
 %license LICENSE.md
 %doc README.md
 %{_bindir}/zellij
+%{_bindir}/zellij-terminal
 
